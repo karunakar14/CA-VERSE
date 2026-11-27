@@ -44,7 +44,7 @@ export function UsersPage({ canManage = false }: { canManage?: boolean }) {
   const [open, setOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const { register, handleSubmit, reset, setValue, watch } = useForm<FormValues>({
-    defaultValues: { name: "", email: "", role: "Staff", status: "Active" },
+    defaultValues: { name: "", email: "", password: "Test@123", role: "Staff", status: "Active" },
   });
   const {
     register: editRegister,
@@ -79,7 +79,7 @@ export function UsersPage({ canManage = false }: { canManage?: boolean }) {
     });
     if (!next) return;
     toast.success("User invited");
-    reset({ name: "", email: "", password: "", clientId: "", role: "Staff", status: "Active" });
+    reset({ name: "", email: "", password: "Test@123", clientId: "", role: "Staff", status: "Active" });
     setOpen(false);
   };
 
@@ -122,8 +122,8 @@ export function UsersPage({ canManage = false }: { canManage?: boolean }) {
                 </div>
                 <div className="col-span-2 space-y-1.5">
                   <Label>Temporary password *</Label>
-                  <Input type="password" autoComplete="new-password" {...register("password", { required: true, minLength: 12 })} />
-                  <p className="text-xs text-muted-foreground">Use at least 12 characters. Share it with the user through a secure channel.</p>
+                  <Input type="password" autoComplete="new-password" {...register("password", { required: true, minLength: 8 })} />
+                  <p className="text-xs text-muted-foreground">Default: Test@123. Share login details with the user through a secure channel.</p>
                 </div>
                 <div className="space-y-1.5">
                   <Label>Role</Label>

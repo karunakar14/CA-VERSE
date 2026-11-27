@@ -47,6 +47,7 @@ import {
   type ClientType,
 } from "@/lib/mock-data";
 import { useApiCollection } from "@/hooks/use-api-collection";
+import { api } from "@/lib/api";
 
 export const Route = createFileRoute("/clients")({ component: ClientsPage });
 
@@ -60,18 +61,52 @@ const CLIENT_TYPES: ClientType[] = [
   "HUF",
   "Trust",
 ];
-const STATES = [
-  "Maharashtra",
+const STATES_AND_UNION_TERRITORIES = [
+  "Andaman and Nicobar Islands",
+  "Andhra Pradesh",
+  "Arunachal Pradesh",
+  "Assam",
+  "Bihar",
+  "Chandigarh",
+  "Chhattisgarh",
+  "Dadra and Nagar Haveli and Daman and Diu",
   "Delhi",
-  "Karnataka",
-  "Tamil Nadu",
+  "Goa",
   "Gujarat",
-  "Uttar Pradesh",
-  "West Bengal",
-  "Telangana",
-  "Rajasthan",
+  "Haryana",
+  "Himachal Pradesh",
+  "Jammu and Kashmir",
+  "Jharkhand",
+  "Karnataka",
+  "Kerala",
+  "Ladakh",
+  "Lakshadweep",
+  "Madhya Pradesh",
+  "Maharashtra",
+  "Manipur",
+  "Meghalaya",
+  "Mizoram",
+  "Nagaland",
+  "Odisha",
+  "Puducherry",
   "Punjab",
+  "Rajasthan",
+  "Sikkim",
+  "Tamil Nadu",
+  "Telangana",
+  "Tripura",
+  "Uttar Pradesh",
+  "Uttarakhand",
+  "West Bengal",
 ];
+
+type AssigneeOption = { name: string; role: "CA_PARTNER" | "AUDITOR" | "STAFF" | "ACCOUNTANT" };
+const ASSIGNEE_ROLE_LABELS: Record<AssigneeOption["role"], string> = {
+  CA_PARTNER: "CA Partner",
+  AUDITOR: "Auditor",
+  STAFF: "Staff",
+  ACCOUNTANT: "Accountant",
+};
 
 type FormValues = {
   clientType: ClientType;
@@ -133,6 +168,16 @@ function createBlankServiceDraft(): ServiceDraft {
 
 export function ClientsPage() {
   const { items, create, update, remove } = useApiCollection<Client>("clients");
+  const [assignees, setAssignees] = useState<AssigneeOption[]>([]);
+  const [assigneesLoaded, setAssigneesLoaded] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api.list<AssigneeOption>("users/assignees")
+      .then(options => { if (active) setAssignees(options); })
+      .catch(error => { if (active) toast.error(error instanceof Error ? error.message : "Unable to load assignees"); })
+      .finally(() => { if (active) setAssigneesLoaded(true); });
+    return () => { active = false; };
+  }, []);
   const canEdit = canMutate("clients");
   const [addOpen, setAddOpen] = useState(false);
   const [viewingClient, setViewingClient] = useState<Client | null>(null);
@@ -163,7 +208,7 @@ export function ClientsPage() {
     defaultValues: {
       clientType: "Pvt Ltd",
       state: "Maharashtra",
-      assignedTo: "Priya Shah",
+      assignedTo: "",
       frequency: "Monthly",
     },
   });
@@ -178,10 +223,12 @@ export function ClientsPage() {
     defaultValues: {
       clientType: "Pvt Ltd",
       state: "Maharashtra",
-      assignedTo: "Priya Shah",
+      assignedTo: "",
       frequency: "Monthly",
     },
   });
+  const assignedTo = watch("assignedTo");
+  const editAssignedTo = watchEdit("assignedTo");
 
   useEffect(() => {
     if (!editingClient) return;
@@ -201,6 +248,16 @@ export function ClientsPage() {
     setEditDocumentDrafts([createBlankDocumentDraft()]);
     setEditServiceDrafts([createBlankServiceDraft()]);
   }, [editingClient, resetEdit]);
+
+  useEffect(() => {
+    if (!assigneesLoaded) return;
+    if (!assignees.some(option => option.name === assignedTo)) {
+      setValue("assignedTo", assignees[0]?.name ?? "", { shouldValidate: true });
+    }
+    if (editingClient && !assignees.some(option => option.name === editAssignedTo)) {
+      setEditValue("assignedTo", assignees[0]?.name ?? "", { shouldValidate: true });
+    }
+  }, [assignees, assigneesLoaded, assignedTo, editAssignedTo, editingClient, setEditValue, setValue]);
 
   useEffect(() => {
     if (addOpen) {
@@ -507,7 +564,7 @@ export function ClientsPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {STATES.map((s) => (
+                      {STATES_AND_UNION_TERRITORIES.map((s) => (
                         <SelectItem key={s} value={s}>
                           {s}
                         </SelectItem>
@@ -521,21 +578,25 @@ export function ClientsPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label>Assigned to *</Label>
+                  <input type="hidden" {...register("assignedTo", { required: "Choose an active eligible user" })} />
                   <Select
-                    defaultValue="Priya Shah"
-                    onValueChange={(v) => setValue("assignedTo", v)}
+                    value={assignedTo || undefined}
+                    onValueChange={(v) => setValue("assignedTo", v, { shouldValidate: true })}
                   >
                     <SelectTrigger>
-                      <SelectValue />
+                      <SelectValue placeholder={assigneesLoaded ? "Select an assignee" : "Loading assignees…"} />
                     </SelectTrigger>
                     <SelectContent>
-                      {["Priya Shah", "Karan Iyer", "Neha Gupta", "Amit Kulkarni"].map((s) => (
-                        <SelectItem key={s} value={s}>
-                          {s}
+                      {assignees.map((assignee) => (
+                        <SelectItem key={assignee.name} value={assignee.name}>
+                          {assignee.name} · {ASSIGNEE_ROLE_LABELS[assignee.role]}
                         </SelectItem>
                       ))}
+                      {assigneesLoaded && assignees.length === 0 && <SelectItem value="no-assignees" disabled>No active eligible users. Invite one first.</SelectItem>}
                     </SelectContent>
                   </Select>
+                  {assigneesLoaded && assignees.length === 0 && <p className="text-xs text-muted-foreground">Invite an active CA Partner, Auditor, Staff member, or Accountant before creating a client.</p>}
+                  {errors.assignedTo && <p className="text-xs text-destructive">{errors.assignedTo.message}</p>}
                 </div>
                 <div className="space-y-1.5 sm:col-span-2">
                   <Label>Notes</Label>
@@ -921,7 +982,7 @@ export function ClientsPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {STATES.map((s) => (
+                    {STATES_AND_UNION_TERRITORIES.map((s) => (
                     <SelectItem key={s} value={s}>
                       {s}
                     </SelectItem>
@@ -931,21 +992,25 @@ export function ClientsPage() {
             </div>
             <div className="space-y-1.5">
               <Label>Assigned to *</Label>
+              <input type="hidden" {...editRegister("assignedTo", { required: "Choose an active eligible user" })} />
               <Select
-                value={watchEdit("assignedTo")}
-                onValueChange={(v) => setEditValue("assignedTo", v)}
+                value={editAssignedTo || undefined}
+                onValueChange={(v) => setEditValue("assignedTo", v, { shouldValidate: true })}
               >
                 <SelectTrigger>
-                  <SelectValue />
+                  <SelectValue placeholder={assigneesLoaded ? "Select an assignee" : "Loading assignees…"} />
                 </SelectTrigger>
                 <SelectContent>
-                  {["Priya Shah", "Karan Iyer", "Neha Gupta", "Amit Kulkarni"].map((s) => (
-                    <SelectItem key={s} value={s}>
-                      {s}
+                  {assignees.map((assignee) => (
+                    <SelectItem key={assignee.name} value={assignee.name}>
+                      {assignee.name} · {ASSIGNEE_ROLE_LABELS[assignee.role]}
                     </SelectItem>
                   ))}
+                  {assigneesLoaded && assignees.length === 0 && <SelectItem value="no-assignees" disabled>No active eligible users. Invite one first.</SelectItem>}
                 </SelectContent>
               </Select>
+              {assigneesLoaded && assignees.length === 0 && <p className="text-xs text-muted-foreground">Invite an active CA Partner, Auditor, Staff member, or Accountant before assigning this client.</p>}
+              {editErrors.assignedTo && <p className="text-xs text-destructive">{editErrors.assignedTo.message}</p>}
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <div className="flex items-center justify-between">

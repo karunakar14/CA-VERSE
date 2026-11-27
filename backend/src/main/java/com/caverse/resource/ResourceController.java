@@ -35,6 +35,16 @@ public class ResourceController {
                 : rows;
     }
 
+    @GetMapping("/users/assignees")
+    public List<com.caverse.auth.AuthAccountService.AssigneeOption> assignableUsers(Authentication authentication) {
+        authorization.require("clients", HttpMethod.GET, authentication);
+        if (authorization.isClientPortal(authentication)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Client portal users cannot view staff assignees");
+        }
+        return service.assignableUsers();
+    }
+
     @GetMapping("/{resource}/{id}")
     public JsonNode get(@PathVariable String resource, @PathVariable String id, Authentication authentication) {
         authorization.require(resource, HttpMethod.GET, authentication);

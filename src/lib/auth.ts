@@ -1,7 +1,9 @@
 export type AppRole = "Super Admin" | "CA Partner" | "Accountant" | "Auditor" | "Staff" | "Client Portal";
 export type AuthUser = { email: string; name: string; role: AppRole; clientId?: string | null };
+export type OtpChallenge = { challengeId: string; email: string; expiresInSeconds: number };
 const CREDENTIALS_KEY = "caverse.credentials";
 const USER_KEY = "caverse.user";
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080/api";
 
 export function getCredentials() {
   return sessionStorage.getItem(CREDENTIALS_KEY);
@@ -31,23 +33,45 @@ export function basicHeader() {
   return credentials ? `Basic ${credentials}` : undefined;
 }
 
-export async function login(email: string, password: string): Promise<AuthUser> {
-  const response = await fetch(`${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080/api"}/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
+async function post<T>(path: string, payload: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error("Cannot reach the API. Make sure the backend is running.");
+  }
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(data?.detail ?? data?.message ?? "Sign in failed");
+  if (!response.ok) throw new Error(data?.detail ?? data?.message ?? "Request failed");
+  return data as T;
+}
+
+export function beginLogin(email: string, password: string) {
+  return post<OtpChallenge>("/auth/login", { email, password });
+}
+export async function verifyLogin(email: string, password: string, challengeId: string, code: string) {
+  const user = await post<AuthUser>("/auth/login/verify", { challengeId, code });
   setCredentials(btoa(`${email.trim()}:${password}`));
-  rememberUser(data as AuthUser);
-  return data as AuthUser;
+  rememberUser(user);
+  return user;
+}
+export function resendLoginCode(challengeId: string) {
+  return post<OtpChallenge>("/auth/login/resend", { challengeId });
+}
+export function requestPasswordResetCode(email: string) {
+  return post<{ message: string }>("/auth/forgot-password", { email });
+}
+export function resetPassword(email: string, code: string, newPassword: string) {
+  return post<void>("/auth/reset-password", { email, code, newPassword });
 }
 
 export async function currentUser(): Promise<AuthUser> {
   const credentials = getCredentials();
   if (!credentials) throw new Error("Not signed in");
-  const response = await fetch(`${import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080/api"}/auth/me`, {
+  const response = await fetch(`${API_BASE}/auth/me`, {
     headers: { Authorization: `Basic ${credentials}` },
   });
   if (!response.ok) throw new Error("Session expired");

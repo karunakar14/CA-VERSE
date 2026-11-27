@@ -3,6 +3,7 @@ package com.caverse.auth;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Locale;
+import java.util.List;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,12 +32,24 @@ public class AuthAccountService {
         String sql = password == null
                 ? "update auth_users set email=?,name=?,app_role=?,status=?,client_id=? where lower(email)=lower(?)"
                 : "update auth_users set email=?,name=?,password_hash=?,app_role=?,status=?,client_id=? where lower(email)=lower(?)";
-        if (password == null) jdbc.update(sql, newEmail, value(newUser,"name"), role(newUser), value(newUser,"status"), clientId(newUser), value(oldUser,"email"));
-        else jdbc.update(sql, newEmail, value(newUser,"name"), encoder.encode(password), role(newUser), value(newUser,"status"), clientId(newUser), value(oldUser,"email"));
+        int updated;
+        if (password == null) updated = jdbc.update(sql, newEmail, value(newUser,"name"), role(newUser), value(newUser,"status"), clientId(newUser), value(oldUser,"email"));
+        else updated = jdbc.update(sql, newEmail, value(newUser,"name"), encoder.encode(password), role(newUser), value(newUser,"status"), clientId(newUser), value(oldUser,"email"));
+        if (updated == 0) {
+            if (password == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "This user has no login account; set a temporary password to activate it");
+            jdbc.update("insert into auth_users(email,name,password_hash,app_role,status,client_id) values(?,?,?,?,?,?)",
+                    newEmail, value(newUser,"name"), encoder.encode(password), role(newUser), value(newUser,"status"), clientId(newUser));
+        }
     }
 
     public void delete(JsonNode user) {
         jdbc.update("delete from auth_users where lower(email)=lower(?)", value(user,"email"));
+    }
+
+    public List<AssigneeOption> assignableUsers() {
+        return jdbc.query("select name, app_role from auth_users where status='Active' " +
+                        "and app_role in ('CA_PARTNER','AUDITOR','STAFF','ACCOUNTANT') order by name",
+                (rs, row) -> new AssigneeOption(rs.getString("name"), rs.getString("app_role")));
     }
 
     public void stripPassword(ObjectNode user) {
@@ -66,7 +79,9 @@ public class AuthAccountService {
             return null;
         }
         String password = node.asText();
-        if (password.length() < 12) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password must be at least 12 characters");
+        if (password.length() < 8) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password must be at least 8 characters");
         return password;
     }
+
+    public record AssigneeOption(String name, String role) {}
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Bell, HelpCircle, Search } from "lucide-react";
 
 import { AppSidebar } from "@/components/app-sidebar";
@@ -17,7 +17,10 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/s
 import { Toaster } from "@/components/ui/sonner";
 import { navGroups, type PageId } from "@/lib/navigation";
 import { clearCredentials, currentUser, type AppRole, type AuthUser } from "@/lib/auth";
+import { api } from "@/lib/api";
+import type { Notification } from "@/lib/mock-data";
 import { LoginPage } from "@/components/login-page";
+import { toast } from "sonner";
 
 import { DashboardPage } from "@/routes/index";
 import { ClientsPage } from "@/routes/clients";
@@ -101,7 +104,7 @@ export default function App() {
     <SidebarProvider>
       <AppSidebar activePage={page} onNavigate={navigate} user={user} allowedPages={allowedPages} />
       <SidebarInset>
-        <TopBar page={page} onNavigate={navigate} user={user} onSignOut={() => { clearCredentials(); setUser(null); }} />
+        <TopBar page={page} onNavigate={navigate} user={user} allowedPages={allowedPages} onSignOut={() => { clearCredentials(); setUser(null); }} />
         <main className="min-h-[calc(100vh-3.5rem)] p-4 sm:p-6 lg:p-8">{renderPage()}</main>
       </SidebarInset>
       <Toaster richColors position="top-right" />
@@ -109,7 +112,39 @@ export default function App() {
   );
 }
 
-function TopBar({ page, onNavigate, user, onSignOut }: { page: PageId; onNavigate: (page: PageId) => void; user: AuthUser; onSignOut: () => void }) {
+function TopBar({ page, onNavigate, user, allowedPages, onSignOut }: { page: PageId; onNavigate: (page: PageId) => void; user: AuthUser; allowedPages: Set<PageId>; onSignOut: () => void }) {
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const readStorageKey = `caverse.notifications.read.${user.email.toLowerCase()}`;
+  const [readIds, setReadIds] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(readStorageKey) ?? "[]") as string[]; }
+    catch { return []; }
+  });
+  const loadNotifications = useCallback(async () => {
+    try {
+      setNotifications(await api.list<Notification>("notifications"));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to load notifications");
+    }
+  }, []);
+  useEffect(() => { void loadNotifications(); }, [loadNotifications]);
+  const unreadCount = notifications.filter(notification => !readIds.includes(notification.id)).length;
+  const markRead = (ids: string[]) => {
+    setReadIds(current => {
+      const next = Array.from(new Set([...current, ...ids]));
+      localStorage.setItem(readStorageKey, JSON.stringify(next));
+      return next;
+    });
+  };
+  const openNotification = (notification: Notification) => {
+    markRead([notification.id]);
+    const text = `${notification.title} ${notification.description}`.toLowerCase();
+    const destination: PageId = /gstr|dsc|compliance|gst/.test(text) ? "compliance"
+      : /invoice|quotation/.test(text) ? "invoices"
+        : /payment|upi|paid/.test(text) ? "payments"
+          : /task/.test(text) ? "tasks"
+            : /client|onboard/.test(text) ? "clients" : "notifications";
+    onNavigate(allowedPages.has(destination) ? destination : "notifications");
+  };
   return (
     <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-card/80 px-3 backdrop-blur sm:px-4">
       <SidebarTrigger />
@@ -121,28 +156,38 @@ function TopBar({ page, onNavigate, user, onSignOut }: { page: PageId; onNavigat
         <Button variant="ghost" size="icon" className="hidden sm:inline-flex">
           <HelpCircle className="h-4 w-4" />
         </Button>
-        {user.role !== "Client Portal" && <DropdownMenu>
+        {user.role !== "Client Portal" && <DropdownMenu onOpenChange={open => { if (open) void loadNotifications(); }}>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="relative">
+            <Button variant="ghost" size="icon" className="relative" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}>
               <Bell className="h-4 w-4" />
-              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-destructive" />
+              {unreadCount > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-semibold leading-none text-destructive-foreground">{unreadCount > 9 ? "9+" : unreadCount}</span>}
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-80">
+          <DropdownMenuContent align="end" className="w-[min(22rem,calc(100vw-1rem))]">
             <DropdownMenuLabel className="flex items-center justify-between">
               <span>Notifications</span>
-              <Badge variant="secondary">5 new</Badge>
+              <Badge variant="secondary">{unreadCount} unread</Badge>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => onNavigate("compliance")}>
-              GSTR-3B due in 6 days
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onNavigate("invoices")}>
-              Invoice INV-2026-0004 overdue
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onNavigate("payments")}>
-              Payment received
-            </DropdownMenuItem>
+            <div className="max-h-80 overflow-y-auto">
+              {notifications.slice(0, 6).map(notification => (
+                <DropdownMenuItem key={notification.id} onClick={() => openNotification(notification)} className="items-start gap-2 py-2.5">
+                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${readIds.includes(notification.id) ? "bg-muted" : "bg-primary"}`} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{notification.title}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{notification.description}</span>
+                    <span className="mt-1 block text-[10px] text-muted-foreground">{notification.time}</span>
+                  </span>
+                </DropdownMenuItem>
+              ))}
+              {notifications.length === 0 && <p className="px-3 py-5 text-center text-sm text-muted-foreground">You’re all caught up.</p>}
+            </div>
+            {unreadCount > 0 && <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => markRead(notifications.map(notification => notification.id))} className="justify-center text-xs text-muted-foreground">
+                Mark all as read
+              </DropdownMenuItem>
+            </>}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => onNavigate("notifications")}>
               View all notifications
