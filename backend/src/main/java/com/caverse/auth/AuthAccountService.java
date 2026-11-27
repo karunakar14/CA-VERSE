@@ -3,7 +3,6 @@ package com.caverse.auth;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Locale;
-import java.util.List;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -46,12 +45,6 @@ public class AuthAccountService {
         jdbc.update("delete from auth_users where lower(email)=lower(?)", value(user,"email"));
     }
 
-    public List<AssigneeOption> assignableUsers() {
-        return jdbc.query("select name, app_role from auth_users where status='Active' " +
-                        "and app_role in ('CA_PARTNER','AUDITOR','STAFF','ACCOUNTANT') order by name",
-                (rs, row) -> new AssigneeOption(rs.getString("name"), rs.getString("app_role")));
-    }
-
     public void stripPassword(ObjectNode user) {
         JsonNode password = user.remove("password");
         if (password != null && !password.isNull() && !password.asText().isBlank()) {
@@ -83,5 +76,4 @@ public class AuthAccountService {
         return password;
     }
 
-    public record AssigneeOption(String name, String role) {}
 }

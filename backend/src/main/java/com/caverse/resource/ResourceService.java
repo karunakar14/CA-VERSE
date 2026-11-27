@@ -39,10 +39,6 @@ public class ResourceService {
         return repository.findAll(resource).stream().map(this::toJson).toList();
     }
 
-    public List<com.caverse.auth.AuthAccountService.AssigneeOption> assignableUsers() {
-        return authAccounts.assignableUsers();
-    }
-
     @Transactional(readOnly = true)
     public JsonNode get(String resource, String id) {
         requireSupported(resource);
