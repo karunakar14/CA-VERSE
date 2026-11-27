@@ -1,3 +1,4 @@
+import { canMutate } from "@/lib/auth";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RotateCw } from "lucide-react";
@@ -35,7 +36,8 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { services as initialServices, type Service, inr } from "@/lib/mock-data";
+import { type Service, inr } from "@/lib/mock-data";
+import { useApiCollection } from "@/hooks/use-api-collection";
 
 export const Route = createFileRoute("/services")({ component: ServicesPage });
 
@@ -49,7 +51,8 @@ type FormValues = {
 };
 
 export function ServicesPage() {
-  const [items, setItems] = useState<Service[]>(initialServices);
+  const { items, create, update, remove } = useApiCollection<Service>("services");
+  const canEdit = canMutate("services");
   const [open, setOpen] = useState(false);
   const [editingService, setEditingService] = useState<Service | null>(null);
   const {
@@ -87,9 +90,8 @@ export function ServicesPage() {
     });
   }, [editingService, resetEdit]);
 
-  const onSubmit = (d: FormValues) => {
-    const s: Service = {
-      id: `SV-${(items.length + 1).toString().padStart(2, "0")}`,
+  const onSubmit = async (d: FormValues) => {
+    const s = await create({
       name: d.name,
       description: d.description,
       price: Number(d.price),
@@ -97,14 +99,14 @@ export function ServicesPage() {
       recurring: d.recurring,
       frequency: d.recurring ? d.frequency : undefined,
       status: "Active",
-    };
-    setItems([s, ...items]);
+    });
+    if (!s) return;
     toast.success(`Service ${s.name} added`);
     reset();
     setOpen(false);
   };
 
-  const onEditSubmit = (d: FormValues) => {
+  const onEditSubmit = async (d: FormValues) => {
     if (!editingService) return;
     const next: Service = {
       ...editingService,
@@ -115,7 +117,7 @@ export function ServicesPage() {
       recurring: d.recurring,
       frequency: d.recurring ? d.frequency : undefined,
     };
-    setItems(items.map((s) => (s.id === editingService.id ? next : s)));
+    if (!(await update(next))) return;
     toast.success(`Service ${next.name} updated`);
     setEditingService(null);
     resetEdit();
@@ -129,7 +131,7 @@ export function ServicesPage() {
         actions={
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button>
+              <Button disabled={!canEdit}>
                 <Plus className="h-4 w-4 mr-1" />
                 Add Service
               </Button>
@@ -255,6 +257,7 @@ export function ServicesPage() {
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8"
+                        disabled={!canEdit}
                         onClick={() => setEditingService(s)}
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -263,9 +266,9 @@ export function ServicesPage() {
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-destructive"
+                        disabled={!canEdit}
                         onClick={() => {
-                          setItems(items.filter((x) => x.id !== s.id));
-                          toast.success("Deleted");
+                          void remove(s.id).then((removed) => removed && toast.success("Deleted"));
                         }}
                       >
                         <Trash2 className="h-3.5 w-3.5" />

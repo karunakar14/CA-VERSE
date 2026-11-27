@@ -1,1 +1,4 @@
 node_modules
+backend/target/
+backend/.env
+backend/seed-credentials.txt

@@ -42,19 +42,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  compliances,
-  invoices,
-  revenueYearlyData,
-  revenueMonthlyData,
-  pendingYearlyData,
-  pendingMonthlyData,
-  filingStatusData,
+  type Compliance,
+  type Invoice,
   inr,
 } from "@/lib/mock-data";
+import { useApiCollection } from "@/hooks/use-api-collection";
 
 export const Route = createFileRoute("/")({ component: DashboardPage });
 
-const PIE_COLORS = ["var(--success)", "var(--warning)"];
+const PIE_COLORS = ["var(--success)", "var(--warning)", "var(--destructive)"];
 
 function formatInrAxisTick(value: number) {
   return inr(value);
@@ -63,6 +59,30 @@ function formatInrAxisTick(value: number) {
 const CHART_MARGIN = { top: 5, right: 8, bottom: 0, left: 6 };
 const Y_AXIS_WIDTH = 78;
 
+function buildInvoiceSeries(invoices: Invoice[], view: "yearly" | "monthly") {
+  const groups = new Map<string, { revenue: number; collected: number; pending: number; sortKey: string }>();
+  for (const invoice of invoices) {
+    const date = new Date(`${invoice.date}T00:00:00`);
+    const sortKey = view === "yearly"
+      ? String(date.getFullYear())
+      : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+    const period = view === "yearly"
+      ? sortKey
+      : date.toLocaleString("en-IN", { month: "short", year: "2-digit" });
+    const current = groups.get(sortKey) ?? { revenue: 0, collected: 0, pending: 0, sortKey };
+    current.revenue += invoice.total;
+    current.collected += invoice.paid;
+    current.pending += Math.max(0, invoice.total - invoice.paid);
+    groups.set(sortKey, current);
+    groups.set(`${sortKey}:period`, { ...current, sortKey: period });
+  }
+  return [...groups.entries()]
+    .filter(([key]) => !key.endsWith(":period"))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(view === "monthly" ? -12 : 0)
+    .map(([key, values]) => ({ ...values, period: groups.get(`${key}:period`)?.sortKey ?? key }));
+}
+
 export function DashboardPage({
   onNavigate,
 }: {
@@ -70,11 +90,17 @@ export function DashboardPage({
 }) {
   const [revenueView, setRevenueView] = useState<"yearly" | "monthly">("yearly");
   const [pendingView, setPendingView] = useState<"yearly" | "monthly">("yearly");
+  const { items: compliances } = useApiCollection<Compliance>("compliance");
+  const { items: invoices } = useApiCollection<Invoice>("invoices");
 
   const upcoming = compliances.filter((c) => c.status !== "Filed").slice(0, 5);
   const recentInv = invoices.slice(0, 5);
-  const revenueData = revenueView === "yearly" ? revenueYearlyData : revenueMonthlyData;
-  const pendingData = pendingView === "yearly" ? pendingYearlyData : pendingMonthlyData;
+  const revenueData = buildInvoiceSeries(invoices, revenueView);
+  const pendingData = buildInvoiceSeries(invoices, pendingView);
+  const filingStatusData = ["Filed", "Pending", "Overdue"].map((name) => ({
+    name,
+    value: compliances.filter((compliance) => compliance.status === name).length,
+  }));
 
   const latestRevenue = revenueData.at(-1);
   const previousRevenue = revenueData.at(-2);
@@ -89,9 +115,9 @@ export function DashboardPage({
     latestPending && previousPending
       ? ((latestPending.pending - previousPending.pending) / previousPending.pending) * 100
       : 0;
-  const gstDuesMonthly = 14;
-  const tdsMonthly = 8;
-  const tdsQuarterly = 4;
+  const gstDuesMonthly = compliances.filter((c) => c.type.startsWith("GSTR-") && c.status !== "Filed").length;
+  const tdsMonthly = compliances.filter((c) => c.type === "TDS" && c.status !== "Filed").length;
+  const tdsQuarterly = compliances.filter((c) => c.type === "TDS").length;
 
   return (
     <>

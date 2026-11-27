@@ -4,8 +4,9 @@ import { Bell, AlertTriangle, CheckCircle2, Info, AlertOctagon, Settings as Sett
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { notifications } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
+import { type Notification } from "@/lib/mock-data";
+import { useApiCollection } from "@/hooks/use-api-collection";
 
 export const Route = createFileRoute("/notifications")({ component: NotificationsPage });
 
@@ -27,6 +28,7 @@ export function NotificationsPage({
 }: {
   onNavigate?: (page: "settings") => void;
 }) {
+  const { items: notifications } = useApiCollection<Notification>("notifications");
   return (
     <>
       <PageHeader

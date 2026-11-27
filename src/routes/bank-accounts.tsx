@@ -1,3 +1,4 @@
+import { canMutate } from "@/lib/auth";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ComponentProps } from "react";
@@ -15,7 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { bankAccounts as initialBankAccounts, type BankAccount } from "@/lib/mock-data";
+import { type BankAccount } from "@/lib/mock-data";
+import { useApiCollection } from "@/hooks/use-api-collection";
 
 export const Route = createFileRoute("/bank-accounts")({ component: BankAccountsPage });
 
@@ -30,7 +32,8 @@ type FormValues = {
 };
 
 export function BankAccountsPage() {
-  const [items, setItems] = useState<BankAccount[]>(initialBankAccounts);
+  const { items, setItems, create, update, remove } = useApiCollection<BankAccount>("bank-accounts");
+  const canEdit = canMutate("bank-accounts");
   const [open, setOpen] = useState(false);
   const [editingBank, setEditingBank] = useState<BankAccount | null>(null);
   const { register, handleSubmit, reset, setValue, watch } = useForm<FormValues>({
@@ -63,9 +66,8 @@ export function BankAccountsPage() {
     });
   }, [editingBank, resetEdit]);
 
-  const onSubmit = (d: FormValues) => {
-    const next: BankAccount = {
-      id: `BA-${(items.length + 1).toString().padStart(2, "0")}`,
+  const onSubmit = async (d: FormValues) => {
+    const next = await create({
       bankName: d.bankName,
       holder: d.holder,
       accountNumber: d.accountNumber,
@@ -73,14 +75,19 @@ export function BankAccountsPage() {
       branch: d.branch,
       upi: d.upi,
       primary: d.primary,
-    };
-    setItems(d.primary ? [next, ...items.map((b) => ({ ...b, primary: false }))] : [next, ...items]);
+    });
+    if (!next) return;
+    if (d.primary) {
+      await Promise.all(items.map((bank) => update({ ...bank, primary: false })));
+      setItems((current) => current.map((bank) => ({ ...bank, primary: false })));
+      setItems((current) => current.map((bank) => bank.id === next.id ? next : bank));
+    }
     toast.success(`Bank account ${next.bankName} added`);
     reset({ primary: false });
     setOpen(false);
   };
 
-  const onEditSubmit = (d: FormValues) => {
+  const onEditSubmit = async (d: FormValues) => {
     if (!editingBank) return;
     const next: BankAccount = {
       ...editingBank,
@@ -92,8 +99,12 @@ export function BankAccountsPage() {
       upi: d.upi,
       primary: d.primary,
     };
-    const updated = items.map((b) => (b.id === editingBank.id ? next : { ...b, primary: d.primary ? false : b.primary }));
-    setItems(updated);
+    const saved = await update(next);
+    if (!saved) return;
+    if (d.primary) {
+      await Promise.all(items.filter((bank) => bank.id !== next.id).map((bank) => update({ ...bank, primary: false })));
+      setItems((current) => current.map((bank) => ({ ...bank, primary: bank.id === next.id })));
+    }
     toast.success(`Bank account ${next.bankName} updated`);
     setEditingBank(null);
     resetEdit();
@@ -107,7 +118,7 @@ export function BankAccountsPage() {
         actions={
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button><Plus className="h-4 w-4 mr-1" />Add Account</Button>
+              <Button disabled={!canEdit}><Plus className="h-4 w-4 mr-1" />Add Account</Button>
             </DialogTrigger>
             <DialogContent className="max-w-lg">
               <DialogHeader><DialogTitle>Add bank account</DialogTitle></DialogHeader>
@@ -162,12 +173,13 @@ export function BankAccountsPage() {
                 <Field label="UPI" value={b.upi ?? "—"} mono />
               </div>
               <div className="flex gap-2 pt-2">
-                <Button variant="outline" size="sm" className="flex-1" onClick={() => setEditingBank(b)}>
+                <Button variant="outline" size="sm" className="flex-1" disabled={!canEdit}
+                  onClick={() => setEditingBank(b)}>
                   <Pencil className="h-3.5 w-3.5 mr-1" />Edit
                 </Button>
-                <Button variant="ghost" size="sm" className="text-destructive" onClick={() => {
-                  setItems(items.filter((x) => x.id !== b.id));
-                  toast.success("Deleted");
+                <Button variant="ghost" size="sm" className="text-destructive" disabled={!canEdit}
+                onClick={() => {
+                  void remove(b.id).then((removed) => removed && toast.success("Deleted"));
                 }}>
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>

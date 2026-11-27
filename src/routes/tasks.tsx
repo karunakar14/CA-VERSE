@@ -1,3 +1,4 @@
+import { canMutate } from "@/lib/auth";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { Plus, LayoutGrid, List, Calendar as CalendarIcon, GripVertical } from "lucide-react";
@@ -17,7 +18,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { tasks as initialTasks, type Task } from "@/lib/mock-data";
+import { type Task } from "@/lib/mock-data";
+import { useApiCollection } from "@/hooks/use-api-collection";
 
 export const Route = createFileRoute("/tasks")({ component: TasksPage });
 
@@ -33,7 +35,8 @@ type FormValues = {
 };
 
 export function TasksPage() {
-  const [items, setItems] = useState<Task[]>(initialTasks);
+  const { items, create } = useApiCollection<Task>("tasks");
+  const canEdit = canMutate("tasks");
   const [view, setView] = useState<"list" | "calendar">("list");
   const [open, setOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(new Date());
@@ -47,17 +50,16 @@ export function TasksPage() {
     return items.filter((t) => t.deadline === key);
   }, [items, selectedDate]);
 
-  const onSubmit = (d: FormValues) => {
-    const next: Task = {
-      id: `TK-${String(items.length + 1).padStart(3, "0")}`,
+  const onSubmit = async (d: FormValues) => {
+    const next = await create({
       title: d.title,
       client: d.client,
       assignee: d.assignee,
       priority: d.priority,
       deadline: d.deadline,
       status: d.status,
-    };
-    setItems([next, ...items]);
+    });
+    if (!next) return;
     toast.success("Task added");
     reset({ priority: "Medium", status: "Todo" });
     setOpen(false);
@@ -80,7 +82,7 @@ export function TasksPage() {
             {/* <Button variant="outline" onClick={() => setView("calendar")}><CalendarIcon className="h-4 w-4 mr-1" />Calendar</Button> */}
             <Dialog open={open} onOpenChange={setOpen}>
               <DialogTrigger asChild>
-                <Button><Plus className="h-4 w-4 mr-1" />New Task</Button>
+                <Button disabled={!canEdit}><Plus className="h-4 w-4 mr-1" />New Task</Button>
               </DialogTrigger>
               <DialogContent className="max-w-lg">
                 <DialogHeader><DialogTitle>Create task</DialogTitle></DialogHeader>

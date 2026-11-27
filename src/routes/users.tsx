@@ -15,7 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { users as initialUsers, type User } from "@/lib/mock-data";
+import { type Client, type User } from "@/lib/mock-data";
+import { useApiCollection } from "@/hooks/use-api-collection";
 
 export const Route = createFileRoute("/users")({ component: UsersPage });
 
@@ -31,12 +32,15 @@ const ROLE_TONE: Record<string, string> = {
 type FormValues = {
   name: string;
   email: string;
+  password?: string;
+  clientId?: string;
   role: User["role"];
   status: User["status"];
 };
 
-export function UsersPage() {
-  const [items, setItems] = useState<User[]>(initialUsers);
+export function UsersPage({ canManage = false }: { canManage?: boolean }) {
+  const { items, create, update, remove } = useApiCollection<User>("users");
+  const { items: clients } = useApiCollection<Client>("clients");
   const [open, setOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const { register, handleSubmit, reset, setValue, watch } = useForm<FormValues>({
@@ -57,36 +61,39 @@ export function UsersPage() {
     resetEdit({
       name: editingUser.name,
       email: editingUser.email,
+      clientId: editingUser.clientId ?? "",
       role: editingUser.role,
       status: editingUser.status,
     });
   }, [editingUser, resetEdit]);
 
-  const onSubmit = (d: FormValues) => {
-    const next: User = {
-      id: `U-${String(items.length + 1).padStart(2, "0")}`,
+  const onSubmit = async (d: FormValues) => {
+    const next = await create({
       name: d.name,
       email: d.email,
+      password: d.password,
+      clientId: d.clientId,
       role: d.role,
       status: d.status,
       lastLogin: new Date().toISOString().slice(0, 16).replace("T", " "),
-    };
-    setItems([next, ...items]);
+    });
+    if (!next) return;
     toast.success("User invited");
-    reset({ name: "", email: "", role: "Staff", status: "Active" });
+    reset({ name: "", email: "", password: "", clientId: "", role: "Staff", status: "Active" });
     setOpen(false);
   };
 
-  const onEditSubmit = (d: FormValues) => {
+  const onEditSubmit = async (d: FormValues) => {
     if (!editingUser) return;
     const next: User = {
       ...editingUser,
       name: d.name,
       email: d.email,
+      clientId: d.clientId || undefined,
       role: d.role,
       status: d.status,
     };
-    setItems(items.map((u) => (u.id === editingUser.id ? next : u)));
+    if (!(await update(next))) return;
     toast.success("User updated");
     setEditingUser(null);
     resetEdit();
@@ -97,7 +104,7 @@ export function UsersPage() {
       <PageHeader
         title="Staff & Users"
         subtitle="Role-based access · permissions managed per role"
-        actions={
+        actions={canManage ? (
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
               <Button><Plus className="h-4 w-4 mr-1" />Invite User</Button>
@@ -112,6 +119,11 @@ export function UsersPage() {
                 <div className="col-span-2 space-y-1.5">
                   <Label>Email *</Label>
                   <Input type="email" {...register("email", { required: true })} placeholder="amit@sharmaca.in" />
+                </div>
+                <div className="col-span-2 space-y-1.5">
+                  <Label>Temporary password *</Label>
+                  <Input type="password" autoComplete="new-password" {...register("password", { required: true, minLength: 12 })} />
+                  <p className="text-xs text-muted-foreground">Use at least 12 characters. Share it with the user through a secure channel.</p>
                 </div>
                 <div className="space-y-1.5">
                   <Label>Role</Label>
@@ -134,6 +146,13 @@ export function UsersPage() {
                     </SelectContent>
                   </Select>
                 </div>
+                {watch("role") === "Client Portal" && <div className="col-span-2 space-y-1.5">
+                  <Label>Assigned client *</Label>
+                  <Select value={watch("clientId") || undefined} onValueChange={(v) => setValue("clientId", v, { shouldValidate: true })}>
+                    <SelectTrigger><SelectValue placeholder="Choose a client" /></SelectTrigger>
+                    <SelectContent>{clients.map((client) => <SelectItem key={client.id} value={client.id}>{client.firmName || client.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>}
                 <DialogFooter className="col-span-2">
                   <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
                   <Button type="submit">Send invite</Button>
@@ -141,7 +160,7 @@ export function UsersPage() {
               </form>
             </DialogContent>
           </Dialog>
-        }
+        ) : null}
       />
       <Card>
         <CardContent className="p-0 overflow-x-auto">
@@ -179,20 +198,20 @@ export function UsersPage() {
                   <TableCell><StatusBadge status={u.status} /></TableCell>
                   <TableCell className="text-muted-foreground text-sm">{u.lastLogin}</TableCell>
                   <TableCell className="text-right">
-                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditingUser(u)}>
+                    {canManage && <><Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Edit ${u.name}`} onClick={() => setEditingUser(u)}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon"
                       className="h-8 w-8 text-destructive"
+                      aria-label={`Delete ${u.name}`}
                       onClick={() => {
-                        setItems(items.filter((x) => x.id !== u.id));
-                        toast.success("User deleted");
+                        void remove(u.id).then((removed) => removed && toast.success("User deleted"));
                       }}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    </Button></>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -213,6 +232,13 @@ export function UsersPage() {
               <Label>Email *</Label>
               <Input type="email" {...editRegister("email", { required: true })} placeholder="amit@sharmaca.in" />
             </div>
+            {watchEdit("role") === "Client Portal" && <div className="col-span-2 space-y-1.5">
+              <Label>Assigned client *</Label>
+              <Select value={watchEdit("clientId") || undefined} onValueChange={(v) => setEditValue("clientId", v)}>
+                <SelectTrigger><SelectValue placeholder="Choose a client" /></SelectTrigger>
+                <SelectContent>{clients.map((client) => <SelectItem key={client.id} value={client.id}>{client.firmName || client.name}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>}
             <div className="space-y-1.5">
               <Label>Role</Label>
               <Select value={watchEdit("role")} onValueChange={(v) => setEditValue("role", v as User["role"])}>

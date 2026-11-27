@@ -12,7 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { clients, invoices, payments, inr, type Client, type Invoice, type Payment } from "@/lib/mock-data";
+import { inr, type Client, type Invoice, type Payment } from "@/lib/mock-data";
+import { useApiCollection } from "@/hooks/use-api-collection";
 
 const MONTHS = [
   { value: "all", label: "All Months" },
@@ -56,8 +57,11 @@ export function DebtorsReceivablesPage() {
   const [selectedClient, setSelectedClient] = useState<ClientSummary | null>(null);
   const [yearFilter, setYearFilter] = useState<string>("all");
   const [monthFilter, setMonthFilter] = useState<string>("all");
+  const { items: clients } = useApiCollection<Client>("clients");
+  const { items: invoices } = useApiCollection<Invoice>("invoices");
+  const { items: payments } = useApiCollection<Payment>("payments");
 
-  const summaries = useMemo(() => buildSummaries(clients), []);
+  const summaries = useMemo(() => buildSummaries(clients, invoices, payments), [clients, invoices, payments]);
   const filteredSummaries = useMemo(() => {
     const q = search.trim().toLowerCase();
     return summaries.filter((row) => {
@@ -80,10 +84,10 @@ export function DebtorsReceivablesPage() {
 
   const history = useMemo(() => {
     if (!selectedClient) return null;
-    return buildLedger(selectedClient.client, yearFilter, monthFilter);
-  }, [selectedClient, yearFilter, monthFilter]);
+    return buildLedger(selectedClient.client, yearFilter, monthFilter, invoices, payments);
+  }, [selectedClient, yearFilter, monthFilter, invoices, payments]);
 
-  const years = useMemo(() => getYears(), []);
+  const years = useMemo(() => getYears(invoices, payments), [invoices, payments]);
 
   return (
     <>
@@ -255,7 +259,7 @@ export function DebtorsReceivablesPage() {
   );
 }
 
-function buildSummaries(clientList: Client[]): ClientSummary[] {
+function buildSummaries(clientList: Client[], invoices: Invoice[], payments: Payment[]): ClientSummary[] {
   return clientList
     .map((client) => {
       const key = getClientLabel(client);
@@ -281,7 +285,7 @@ function buildSummaries(clientList: Client[]): ClientSummary[] {
     .sort((a, b) => b.outstanding - a.outstanding);
 }
 
-function buildLedger(client: Client, yearFilter: string, monthFilter: string) {
+function buildLedger(client: Client, yearFilter: string, monthFilter: string, invoices: Invoice[], payments: Payment[]) {
   const clientKey = getClientLabel(client);
   const invoiceRows = invoices
     .filter((invoice) => invoice.client === clientKey)
@@ -365,7 +369,7 @@ function isBeforeFilterWindow(dateStr: string, yearFilter: string, monthFilter: 
   return month < monthFilter;
 }
 
-function getYears() {
+function getYears(invoices: Invoice[], payments: Payment[]) {
   const yearSet = new Set<number>();
   [...invoices, ...payments].forEach((record) => {
     yearSet.add(new Date(record.date).getFullYear());

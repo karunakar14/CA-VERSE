@@ -1,3 +1,4 @@
+import { canMutate } from "@/lib/auth";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Upload, FileText, Download, Trash2, Paperclip } from "lucide-react";
@@ -14,7 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { documents as initialDocuments, type DocItem } from "@/lib/mock-data";
+import { type DocItem } from "@/lib/mock-data";
+import { useApiCollection } from "@/hooks/use-api-collection";
 
 export const Route = createFileRoute("/documents")({ component: DocumentsPage });
 
@@ -31,7 +33,8 @@ type FormValues = {
 };
 
 export function DocumentsPage() {
-  const [items, setItems] = useState<LocalDoc[]>(initialDocuments);
+  const { items, create, remove } = useApiCollection<LocalDoc>("documents");
+  const canEdit = canMutate("documents");
   const [open, setOpen] = useState(false);
   const { register, handleSubmit, reset, setValue, watch } = useForm<FormValues>({
     defaultValues: { uploadedBy: "Priya Shah", type: "GST Certificate" },
@@ -68,7 +71,10 @@ export function DocumentsPage() {
   const onSubmit = async (data: FormValues) => {
     try {
       const created = await buildEntries(data);
-      setItems((current) => [...created, ...current]);
+      for (const document of created) {
+        const result = await create(document);
+        if (!result) return;
+      }
       toast.success(`${created.length} document${created.length === 1 ? "" : "s"} uploaded`);
       reset({ uploadedBy: "Priya Shah", type: "GST Certificate" });
       setOpen(false);
@@ -114,7 +120,7 @@ export function DocumentsPage() {
         actions={
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button><Upload className="h-4 w-4 mr-1" />Upload</Button>
+              <Button disabled={!canEdit}><Upload className="h-4 w-4 mr-1" />Upload</Button>
             </DialogTrigger>
             <DialogContent className="max-w-lg">
               <DialogHeader>
@@ -191,12 +197,12 @@ export function DocumentsPage() {
                       <Download className="h-3.5 w-3.5" />
                     </Button>
                     <Button
+                      disabled={!canEdit}
                       variant="ghost"
                       size="icon"
                       className="h-8 w-8 text-destructive"
                       onClick={() => {
-                        setItems((current) => current.filter((x) => x.id !== d.id));
-                        toast.success("Deleted");
+                        void remove(d.id).then((removed) => removed && toast.success("Deleted"));
                       }}
                     >
                       <Trash2 className="h-3.5 w-3.5" />

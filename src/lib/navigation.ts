@@ -26,11 +26,11 @@ export type PageId =
   | "payments"
   | "debtors-receivables"
   | "bank-accounts"
- // | "compliance"
+  | "compliance"
   | "tasks"
-  //| "documents"
- // | "notifications"
- // | "reports"
+  | "documents"
+  | "notifications"
+  | "reports"
   | "users"
   | "settings";
 
@@ -62,16 +62,16 @@ export const navGroups: { label: string; items: NavItem[] }[] = [
   {
     label: "Operations",
     items: [
-      // { id: "compliance", title: "Compliance", icon: ShieldCheck },
+      { id: "compliance", title: "Compliance", icon: ShieldCheck },
       { id: "tasks", title: "Tasks", icon: ListChecks },
-      // { id: "documents", title: "Documents", icon: FolderOpen },
-      // { id: "notifications", title: "Notifications", icon: Bell },
+      { id: "documents", title: "Documents", icon: FolderOpen },
+      { id: "notifications", title: "Notifications", icon: Bell },
     ],
   },
   {
     label: "Admin",
     items: [
-      // { id: "reports", title: "Reports", icon: BarChart3 },
+      { id: "reports", title: "Reports", icon: BarChart3 },
       { id: "users", title: "Users", icon: UserCog },
       { id: "settings", title: "Settings", icon: Settings },
     ],
@@ -87,11 +87,11 @@ export const pageTitles: Record<PageId, string> = {
   payments: "Payments",
   "debtors-receivables": "Debtors/Receivables",
   "bank-accounts": "Bank Accounts",
-  // { id: "compliance", title: "Compliance", icon: ShieldCheck },
+  compliance: "Compliance",
   tasks: "Tasks",
-  // documents: "Documents",
-  //notifications: "Notifications",
-// reports: "Reports",
+  documents: "Documents",
+  notifications: "Notifications",
+  reports: "Reports",
   users: "Staff & Users",
   settings: "Settings",
 };

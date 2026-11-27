@@ -646,6 +646,7 @@ export interface User {
   role: "Super Admin" | "CA Partner" | "Accountant" | "Auditor" | "Staff" | "Client Portal";
   status: Status;
   lastLogin: string;
+  clientId?: string;
 }
 export const users: User[] = [
   {

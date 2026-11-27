@@ -1,3 +1,4 @@
+import { canMutate } from "@/lib/auth";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { Plus, Calendar as CalendarIcon, ShieldCheck, Clock, AlertCircle } from "lucide-react";
@@ -18,7 +19,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { compliances as initialCompliances, type Compliance } from "@/lib/mock-data";
+import { type Compliance } from "@/lib/mock-data";
+import { useApiCollection } from "@/hooks/use-api-collection";
 
 export const Route = createFileRoute("/compliance")({ component: CompliancePage });
 
@@ -32,7 +34,8 @@ type FormValues = {
 };
 
 export function CompliancePage() {
-  const [items, setItems] = useState<Compliance[]>(initialCompliances);
+  const { items, create } = useApiCollection<Compliance>("compliance");
+  const canEdit = canMutate("compliance");
   const [tab, setTab] = useState<"all" | "GST" | "ITR" | "TDS" | "ROC">("all");
   const [open, setOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -62,17 +65,16 @@ export function CompliancePage() {
     [items],
   );
 
-  const onSubmit = (d: FormValues) => {
-    const next: Compliance = {
-      id: `CM-${String(items.length + 1).padStart(3, "0")}`,
+  const onSubmit = async (d: FormValues) => {
+    const next = await create({
       client: d.client,
       type: d.type,
       period: d.period,
       dueDate: d.dueDate,
       status: d.status,
       ackNo: d.ackNo,
-    };
-    setItems([next, ...items]);
+    });
+    if (!next) return;
     toast.success("Filing added");
     reset({ type: "GSTR-1", status: "Pending" });
     setOpen(false);
@@ -90,7 +92,7 @@ export function CompliancePage() {
             </Button>
             <Dialog open={open} onOpenChange={setOpen}>
               <DialogTrigger asChild>
-                <Button><Plus className="h-4 w-4 mr-1" />Add Filing</Button>
+                <Button disabled={!canEdit}><Plus className="h-4 w-4 mr-1" />Add Filing</Button>
               </DialogTrigger>
               <DialogContent className="max-w-lg">
                 <DialogHeader><DialogTitle>Add filing</DialogTitle></DialogHeader>

@@ -1,3 +1,4 @@
+import { canMutate } from "@/lib/auth";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Plus, Receipt, Wallet, TrendingUp, Pencil } from "lucide-react";
@@ -15,7 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { payments as initialPayments, invoices, inr, type Payment } from "@/lib/mock-data";
+import { inr, type Payment, type Invoice } from "@/lib/mock-data";
+import { useApiCollection } from "@/hooks/use-api-collection";
 
 export const Route = createFileRoute("/payments")({ component: PaymentsPage });
 
@@ -25,7 +27,9 @@ type FormValues = {
 };
 
 export function PaymentsPage() {
-  const [items, setItems] = useState<Payment[]>(initialPayments);
+  const { items, create, update } = useApiCollection<Payment>("payments");
+  const canEdit = canMutate("payments");
+  const { items: invoices } = useApiCollection<Invoice>("invoices");
   const [open, setOpen] = useState(false);
   const [editingPayment, setEditingPayment] = useState<Payment | null>(null);
   const { register, handleSubmit, setValue, reset, watch } = useForm<FormValues>({
@@ -57,20 +61,19 @@ export function PaymentsPage() {
   const last30 = items.filter((p) => Date.now() - new Date(p.date).getTime() < 30 * 86400000)
     .reduce((s, p) => s + p.amount, 0);
 
-  const onSubmit = (d: FormValues) => {
+  const onSubmit = async (d: FormValues) => {
     const inv = invoices.find((i) => i.id === d.invoiceId);
-    const p: Payment = {
-      id: `PMT-${(items.length + 1).toString().padStart(4, "0")}`,
+    const p = await create({
       invoiceId: d.invoiceId, client: inv?.client ?? "—",
       amount: Number(d.amount), date: d.date, mode: d.mode,
       reference: d.reference, bank: d.bank,
-    };
-    setItems([p, ...items]);
+    });
+    if (!p) return;
     toast.success(`Receipt ${p.id} recorded`);
     reset(); setOpen(false);
   };
 
-  const onEditSubmit = (d: FormValues) => {
+  const onEditSubmit = async (d: FormValues) => {
     if (!editingPayment) return;
     const inv = invoices.find((i) => i.id === d.invoiceId);
     const next: Payment = {
@@ -83,7 +86,7 @@ export function PaymentsPage() {
       reference: d.reference,
       bank: d.bank,
     };
-    setItems(items.map((p) => (p.id === editingPayment.id ? next : p)));
+    if (!(await update(next))) return;
     toast.success(`Receipt ${next.id} updated`);
     setEditingPayment(null);
     resetEdit();
@@ -96,7 +99,7 @@ export function PaymentsPage() {
         subtitle="Track collections, generate receipts, send reminders"
         actions={
           <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild><Button><Plus className="h-4 w-4 mr-1" />Record Payment</Button></DialogTrigger>
+            <DialogTrigger asChild><Button disabled={!canEdit}><Plus className="h-4 w-4 mr-1" />Record Payment</Button></DialogTrigger>
             <DialogContent className="max-w-lg">
               <DialogHeader><DialogTitle>Record a payment</DialogTitle></DialogHeader>
               <form onSubmit={handleSubmit(onSubmit)} className="grid grid-cols-2 gap-4">
@@ -179,7 +182,8 @@ export function PaymentsPage() {
                   <TableCell>{p.bank ?? "—"}</TableCell>
                   <TableCell className="text-right font-semibold text-success">{inr(p.amount)}</TableCell>
                   <TableCell className="text-right">
-                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditingPayment(p)}>
+                    <Button variant="ghost" size="icon" className="h-8 w-8" disabled={!canEdit}
+                      onClick={() => setEditingPayment(p)}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>
                   </TableCell>

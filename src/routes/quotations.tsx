@@ -1,3 +1,4 @@
+import { canMutate } from "@/lib/auth";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Plus, FileDown, Mail, FileCheck2 } from "lucide-react";
@@ -33,7 +34,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { quotations as initialQuotations, inr, type Quotation } from "@/lib/mock-data";
+import { inr, type Quotation } from "@/lib/mock-data";
+import { useApiCollection } from "@/hooks/use-api-collection";
 
 export const Route = createFileRoute("/quotations")({ component: QuotationsPage });
 
@@ -49,7 +51,8 @@ type FormValues = {
 };
 
 export function QuotationsPage() {
-  const [rows, setRows] = useState<Quotation[]>(initialQuotations);
+  const { items: rows, create } = useApiCollection<Quotation>("quotations");
+  const canEdit = canMutate("quotations");
   const [open, setOpen] = useState(false);
 
   const { register, handleSubmit, reset, setValue, watch } = useForm<FormValues>({
@@ -66,17 +69,16 @@ export function QuotationsPage() {
   const gstAmount = subtotal * (Number(watch("gst") || 0) / 100);
   const total = Math.round(subtotal + gstAmount);
 
-  const onSubmit = (data: FormValues) => {
-    const next: Quotation = {
-      id: `QT-${new Date().getFullYear()}-${String(rows.length + 1).padStart(3, "0")}`,
+  const onSubmit = async (data: FormValues) => {
+    const next = await create({
       client: data.client,
       date: data.date,
       validTill: data.validTill,
       items: [{ service: data.service, qty: data.qty, rate: data.rate, gst: data.gst }],
       total,
       status: data.status,
-    };
-    setRows([next, ...rows]);
+    });
+    if (!next) return;
     toast.success("Quotation created");
     reset({
       date: new Date().toISOString().slice(0, 10),
@@ -99,7 +101,7 @@ export function QuotationsPage() {
         actions={
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button>
+              <Button disabled={!canEdit}>
                 <Plus className="h-4 w-4 mr-1" />
                 New Quotation
               </Button>

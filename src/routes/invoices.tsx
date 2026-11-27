@@ -1,5 +1,6 @@
+import { canMutate } from "@/lib/auth";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, FileDown, Printer } from "lucide-react";
 import { useForm, useFieldArray } from "react-hook-form";
 import { toast } from "sonner";
@@ -34,7 +35,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { invoices as initialInvoices, clients, services, inr, type Invoice } from "@/lib/mock-data";
+import { inr, type Invoice, type Client, type Service } from "@/lib/mock-data";
+import { useApiCollection } from "@/hooks/use-api-collection";
 import { Receipt, Wallet, AlertOctagon, CheckCircle2 } from "lucide-react";
 import { buildInvoicePdfDataUrl, downloadDataUrl } from "@/lib/invoice-pdf";
 
@@ -50,7 +52,10 @@ type FormValues = {
 };
 
 export function InvoicesPage() {
-  const [items, setItems] = useState<Invoice[]>(initialInvoices);
+  const { items, create, update } = useApiCollection<Invoice>("invoices");
+  const canEdit = canMutate("invoices");
+  const { items: clients } = useApiCollection<Client>("clients");
+  const { items: services } = useApiCollection<Service>("services");
   const [open, setOpen] = useState(false);
 
   const total = items.reduce((s, i) => s + i.total, 0);
@@ -62,19 +67,33 @@ export function InvoicesPage() {
 
   const { register, control, handleSubmit, watch, setValue, reset } = useForm<FormValues>({
     defaultValues: {
-      client: clients[0].firmName ?? clients[0].name,
+      client: clients[0] ? (clients[0].firmName ?? clients[0].name) : "",
       date: new Date().toISOString().slice(0, 10),
       dueDate: new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10),
       gstType: "intra",
-      items: [{ service: services[0].name, qty: 1, rate: services[0].price, gst: 18 }],
+      items: [{ service: services[0]?.name ?? "", qty: 1, rate: services[0]?.price ?? 0, gst: 18 }],
     },
   });
   const { fields, append, remove } = useFieldArray({ control, name: "items" });
   const lineItems = watch("items");
   const gstType = watch("gstType");
   const watchedClient = watch("client");
+  const firstLineService = watch("items.0.service");
   const watchedDate = watch("date");
   const watchedDueDate = watch("dueDate");
+
+  useEffect(() => {
+    if (!watchedClient && clients[0]) setValue("client", clients[0].firmName ?? clients[0].name);
+  }, [clients, setValue, watchedClient]);
+
+  useEffect(() => {
+    const firstService = services[0];
+    if (!firstLineService && firstService) {
+      setValue("items.0.service", firstService.name);
+      setValue("items.0.rate", firstService.price);
+      setValue("items.0.gst", firstService.gst);
+    }
+  }, [firstLineService, services, setValue]);
 
   const subtotal = lineItems.reduce((s, l) => s + Number(l.qty || 0) * Number(l.rate || 0), 0);
   const taxTotal = lineItems.reduce(
@@ -119,9 +138,23 @@ export function InvoicesPage() {
     nextInvoiceId,
   ]);
 
-  const onSubmit = (d: FormValues) => {
+  const onSubmit = async (d: FormValues) => {
+    const inv = await create({
+      id: nextInvoiceId,
+      date: d.date,
+      dueDate: d.dueDate,
+      client: d.client,
+      subtotal,
+      cgst,
+      sgst,
+      igst,
+      total: grandTotal,
+      paid: 0,
+      status: "Unpaid",
+    });
+    if (!inv) return;
     const pdfDataUrl = buildInvoicePdfDataUrl({
-      invoiceId: nextInvoiceId,
+      invoiceId: inv.id,
       client: d.client,
       date: d.date,
       dueDate: d.dueDate,
@@ -137,27 +170,14 @@ export function InvoicesPage() {
       firmPhone: "+91 98200 11223",
       firmAddress: "503, Business Tower, Andheri East, Mumbai 400069",
     });
-    const inv: Invoice = {
-      id: nextInvoiceId,
-      date: d.date,
-      dueDate: d.dueDate,
-      client: d.client,
-      subtotal,
-      cgst,
-      sgst,
-      igst,
-      total: grandTotal,
-      paid: 0,
-      status: "Unpaid",
-      pdfDataUrl,
-    };
-    setItems([inv, ...items]);
-    toast.success(`Invoice ${inv.id} created and PDF saved`);
+    const saved = await update({ ...inv, pdfDataUrl });
+    if (!saved) return;
+    toast.success(`Invoice ${saved.id} created and PDF saved`);
     reset({
       date: new Date().toISOString().slice(0, 10),
       dueDate: new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10),
       gstType: "intra",
-      items: [{ service: services[0].name, qty: 1, rate: services[0].price, gst: 18 }],
+      items: [{ service: services[0]?.name ?? "", qty: 1, rate: services[0]?.price ?? 0, gst: 18 }],
     });
     setOpen(false);
   };
@@ -170,7 +190,7 @@ export function InvoicesPage() {
         actions={
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button>
+              <Button disabled={!canEdit}>
                 <Plus className="h-4 w-4 mr-1" />
                 New Invoice
               </Button>
@@ -188,7 +208,7 @@ export function InvoicesPage() {
                     <div className="space-y-1.5 sm:col-span-2">
                       <Label>Client *</Label>
                       <Select
-                        defaultValue={clients[0].firmName ?? clients[0].name}
+                        value={watchedClient}
                         onValueChange={(v) => setValue("client", v)}
                       >
                         <SelectTrigger>
@@ -315,9 +335,9 @@ export function InvoicesPage() {
                     size="sm"
                     onClick={() =>
                       append({
-                        service: services[0].name,
+                        service: services[0]?.name ?? "",
                         qty: 1,
-                        rate: services[0].price,
+                        rate: services[0]?.price ?? 0,
                         gst: 18,
                       })
                     }

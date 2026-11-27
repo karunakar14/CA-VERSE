@@ -1,4 +1,5 @@
 import { navGroups, type PageId } from "@/lib/navigation";
+import type { AuthUser } from "@/lib/auth";
 import {
   Sidebar,
   SidebarContent,
@@ -15,9 +16,13 @@ import {
 export function AppSidebar({
   activePage,
   onNavigate,
+  user = { name: "", email: "", role: "Staff" },
+  allowedPages = new Set(navGroups.flatMap((group) => group.items.map((item) => item.id))),
 }: {
-  activePage: PageId;
-  onNavigate: (page: PageId) => void;
+  activePage?: PageId;
+  onNavigate?: (page: PageId) => void;
+  user?: AuthUser;
+  allowedPages?: Set<PageId>;
 }) {
   const renderGroup = (label: string, items: (typeof navGroups)[number]["items"]) => (
     <SidebarGroup key={label}>
@@ -26,12 +31,12 @@ export function AppSidebar({
       </SidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu>
-          {items.map((item) => (
+          {items.filter((item) => allowedPages.has(item.id)).map((item) => (
             <SidebarMenuItem key={item.id}>
               <SidebarMenuButton
                 isActive={activePage === item.id}
                 tooltip={item.title}
-                onClick={() => onNavigate(item.id)}
+                onClick={() => onNavigate?.(item.id)}
               >
                 <item.icon />
                 <span>{item.title}</span>
@@ -67,8 +72,8 @@ export function AppSidebar({
             RS
           </div>
           <div className="flex flex-col leading-tight">
-            <span className="text-sidebar-foreground text-sm font-medium">Rajesh Sharma</span>
-            <span className="text-sidebar-foreground/60 text-[11px]">Super Admin</span>
+            <span className="text-sidebar-foreground text-sm font-medium">{user.name}</span>
+            <span className="text-sidebar-foreground/60 text-[11px]">{user.role}</span>
           </div>
         </div>
       </SidebarFooter>

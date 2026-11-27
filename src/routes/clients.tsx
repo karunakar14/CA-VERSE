@@ -1,3 +1,4 @@
+import { canMutate } from "@/lib/auth";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
@@ -39,13 +40,13 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  clients as initialClients,
   services as availableServices,
   type Client,
   type ClientDocument,
   type ClientServiceAssignment,
   type ClientType,
 } from "@/lib/mock-data";
+import { useApiCollection } from "@/hooks/use-api-collection";
 
 export const Route = createFileRoute("/clients")({ component: ClientsPage });
 
@@ -131,7 +132,8 @@ function createBlankServiceDraft(): ServiceDraft {
 }
 
 export function ClientsPage() {
-  const [items, setItems] = useState<Client[]>(initialClients);
+  const { items, create, update, remove } = useApiCollection<Client>("clients");
+  const canEdit = canMutate("clients");
   const [addOpen, setAddOpen] = useState(false);
   const [viewingClient, setViewingClient] = useState<Client | null>(null);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
@@ -274,7 +276,7 @@ export function ClientsPage() {
     window.setTimeout(() => URL.revokeObjectURL(url), 5_000);
   };
 
-  const onSubmit = (data: FormValues) => {
+  const onSubmit = async (data: FormValues) => {
     const documents = createDocumentEntriesFromDrafts(addDocumentDrafts);
     const services = createServiceEntriesFromDrafts(addServiceDrafts);
     const newClient: Client = {
@@ -295,15 +297,16 @@ export function ClientsPage() {
       documents: documents.length > 0 ? documents : undefined,
       services: services.length > 0 ? services : undefined,
     };
-    setItems([newClient, ...items]);
-    toast.success(`Client ${newClient.name} added`);
+    const savedClient = await create(newClient);
+    if (!savedClient) return;
+    toast.success(`Client ${savedClient.name} added`);
     reset();
     setAddDocumentDrafts([createBlankDocumentDraft()]);
     setAddServiceDrafts([createBlankServiceDraft()]);
     setAddOpen(false);
   };
 
-  const onEditSubmit = (data: FormValues) => {
+  const onEditSubmit = async (data: FormValues) => {
     if (!editingClient) return;
     const newDocs = createDocumentEntriesFromDrafts(editDocumentDrafts);
     const newServices = createServiceEntriesFromDrafts(editServiceDrafts);
@@ -323,15 +326,16 @@ export function ClientsPage() {
       documents: [...(editingClient.documents ?? []), ...newDocs],
       services: [...(editingClient.services ?? []), ...newServices],
     };
-    setItems(items.map((c) => (c.id === editingClient.id ? nextClient : c)));
-    toast.success(`Client ${nextClient.name} updated`);
+    const savedClient = await update(nextClient);
+    if (!savedClient) return;
+    toast.success(`Client ${savedClient.name} updated`);
     setEditingClient(null);
     resetEdit();
     setEditDocumentDrafts([createBlankDocumentDraft()]);
     setEditServiceDrafts([createBlankServiceDraft()]);
   };
 
-  const removeClientDocument = (docId: string) => {
+  const removeClientDocument = async (docId: string) => {
     if (!editingClient) return;
 
     const nextDocuments = (editingClient.documents ?? []).filter((doc) => doc.id !== docId);
@@ -340,14 +344,14 @@ export function ClientsPage() {
       documents: nextDocuments.length > 0 ? nextDocuments : undefined,
     };
 
-    setEditingClient(nextClient);
-    setItems(items.map((client) => (client.id === nextClient.id ? nextClient : client)));
+    const savedClient = await update(nextClient);
+    if (!savedClient) return;
+    setEditingClient(savedClient);
     toast.success("Document removed");
   };
 
-  const remove = (id: string) => {
-    setItems(items.filter((c) => c.id !== id));
-    toast.success("Client deleted");
+  const removeClient = async (id: string) => {
+    if (await remove(id)) toast.success("Client deleted");
   };
 
   const selectedViewDocuments = viewingClient?.documents ?? [];
@@ -392,7 +396,7 @@ export function ClientsPage() {
         actions={
           <Dialog open={addOpen} onOpenChange={setAddOpen}>
             <DialogTrigger asChild>
-              <Button>
+              <Button disabled={!canEdit}>
                 <Plus className="h-4 w-4 mr-1" />
                 Add Client
               </Button>
@@ -711,6 +715,7 @@ export function ClientsPage() {
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8"
+                          disabled={!canEdit}
                           onClick={() => setEditingClient(c)}
                         >
                           <Pencil className="h-3.5 w-3.5" />
@@ -719,7 +724,8 @@ export function ClientsPage() {
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8 text-destructive"
-                          onClick={() => remove(c.id)}
+                          disabled={!canEdit}
+                          onClick={() => void removeClient(c.id)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
